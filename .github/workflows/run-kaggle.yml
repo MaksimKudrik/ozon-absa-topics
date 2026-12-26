@@ -58,5 +58,9 @@ jobs:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
         run: |
+          if [[ "$KAGGLE_KEY" == KGAT_* ]]; then
+            export KAGGLE_API_TOKEN="$KAGGLE_KEY"
+            unset KAGGLE_KEY
+          fi
           kaggle kernels push -p kaggle
           echo "Notebook queued on Kaggle GPU: https://www.kaggle.com/code/${KAGGLE_USERNAME}/ozon-absa-topics-pipeline"
