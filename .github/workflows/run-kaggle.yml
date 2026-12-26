@@ -5,9 +5,14 @@ on:
     branches:
       - main
     paths:
-      - "kaggle/**"
+      - "kaggle_train/**"
       - ".github/workflows/run-kaggle.yml"
   workflow_dispatch:
+    inputs:
+      target_dir:
+        description: "Kaggle kernel directory to push (kaggle_train or kaggle)"
+        required: true
+        default: "kaggle_train"
 
 jobs:
   push-to-kaggle:
@@ -40,6 +45,7 @@ jobs:
         env:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+          TARGET_DIR: ${{ github.event.inputs.target_dir || 'kaggle_train' }}
         run: |
           if [[ "$KAGGLE_KEY" == KGAT_* ]]; then
             export KAGGLE_API_TOKEN="$KAGGLE_KEY"
@@ -54,15 +60,21 @@ jobs:
           api = KaggleApi()
           api.authenticate()
 
-          meta_path = Path("kaggle/kernel-metadata.json")
+          target_dir = Path(os.environ["TARGET_DIR"])
+          meta_path = target_dir / "kernel-metadata.json"
           meta = json.loads(meta_path.read_text(encoding="utf-8"))
           username_lower = os.environ["KAGGLE_USERNAME"].strip().lower()
+
+          # Replace placeholder in id and kernel_sources
           slug = meta["id"].split("/")[-1]
           meta["id"] = f"{username_lower}/{slug}"
+          if "kernel_sources" in meta:
+              meta["kernel_sources"] = [
+                  src.replace("KAGGLE_USERNAME_PLACEHOLDER", username_lower)
+                  for src in meta["kernel_sources"]
+              ]
 
-          # Check existing kernels to sync exact ref & title
-          mine = api.kernels_list(mine=True, page_size=20)
-          print("My kernels on Kaggle:", [(k.ref, k.title) for k in mine])
+          mine = api.kernels_list(mine=True, page_size=30)
           for k in mine:
               if k.ref.lower().endswith("/" + slug):
                   meta["id"] = k.ref
@@ -71,10 +83,10 @@ jobs:
                   break
 
           meta_path.write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-          print("Pushing metadata:", json.dumps(meta, ensure_ascii=False))
+          print("Pushing directory:", str(target_dir), "| metadata:", json.dumps(meta, ensure_ascii=False))
 
           try:
-              resp = api.kernels_push("kaggle")
+              resp = api.kernels_push(str(target_dir))
               print("Push response:", resp)
           except Exception as exc:
               print("Push FAILED:", repr(exc))
