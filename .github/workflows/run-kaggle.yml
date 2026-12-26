@@ -48,36 +48,40 @@ jobs:
           fi
 
           python - << 'EOF'
-          import json, os, subprocess
+          import json, os, sys
           from pathlib import Path
+          from kaggle.api.kaggle_api_extended import KaggleApi
+
+          api = KaggleApi()
+          api.authenticate()
 
           meta_path = Path("kaggle/kernel-metadata.json")
           meta = json.loads(meta_path.read_text(encoding="utf-8"))
           username_lower = os.environ["KAGGLE_USERNAME"].strip().lower()
           slug = meta["id"].split("/")[-1]
-          kernel_id = f"{username_lower}/{slug}"
-          meta["id"] = kernel_id
+          meta["id"] = f"{username_lower}/{slug}"
 
-          # Pull existing metadata if kernel already exists to avoid 409 Conflict on SaveKernel
-          tmp_dir = Path("/tmp/kaggle_meta")
-          tmp_dir.mkdir(parents=True, exist_ok=True)
-          res = subprocess.run(
-              ["kaggle", "kernels", "pull", "-m", "-p", str(tmp_dir), kernel_id],
-              capture_output=True,
-              text=True,
-          )
-          pulled_meta = tmp_dir / "kernel-metadata.json"
-          if res.returncode == 0 and pulled_meta.exists():
-              existing = json.loads(pulled_meta.read_text(encoding="utf-8"))
-              for key in ("id", "id_no", "title"):
-                  if key in existing and existing[key]:
-                      meta[key] = existing[key]
-              print("Synced existing kernel metadata:", meta.get("id"), "id_no=", meta.get("id_no"))
-          else:
-              print("Creating new kernel:", kernel_id)
+          # Check existing kernels to sync exact ref & title
+          mine = api.kernels_list(mine=True, page_size=20)
+          print("My kernels on Kaggle:", [(k.ref, k.title) for k in mine])
+          for k in mine:
+              if k.ref.lower().endswith("/" + slug):
+                  meta["id"] = k.ref
+                  meta["title"] = k.title
+                  print("Matched existing kernel:", k.ref, "| title:", k.title)
+                  break
 
           meta_path.write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-          EOF
+          print("Pushing metadata:", json.dumps(meta, ensure_ascii=False))
 
-          kaggle kernels push -p kaggle
-          echo "Notebook queued on Kaggle GPU: https://www.kaggle.com/code/${KAGGLE_USERNAME,,}/ozon-absa-topics-pipeline"
+          try:
+              resp = api.kernels_push("kaggle")
+              print("Push response:", resp)
+          except Exception as exc:
+              print("Push FAILED:", repr(exc))
+              resp_obj = getattr(exc, "response", None)
+              if resp_obj is not None:
+                  print("HTTP status:", resp_obj.status_code)
+                  print("HTTP body:", resp_obj.text)
+              sys.exit(1)
+          EOF
