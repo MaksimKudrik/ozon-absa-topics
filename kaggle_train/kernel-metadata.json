@@ -1,5 +1,5 @@
 {
-  "id": "KAGGLE_USERNAME_PLACEHOLDER/ozon-absa-train-models",
+  "id": "KAGGLE_USERNAME_PLACEHOLDER/ozon-absa-train-models-baseline-rubert",
   "title": "Ozon ABSA Train Models (Baseline + RuBERT)",
   "code_file": "train_absa.ipynb",
   "language": "python",
@@ -11,8 +11,6 @@
   "machine_shape": "NvidiaTeslaT4",
   "dataset_sources": [],
   "competition_sources": [],
-  "kernel_sources": [
-    "KAGGLE_USERNAME_PLACEHOLDER/ozon-absa-topics-pipeline"
-  ],
+  "kernel_sources": [],
   "model_sources": []
 }

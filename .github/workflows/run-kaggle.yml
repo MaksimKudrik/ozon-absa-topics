@@ -41,7 +41,7 @@ jobs:
             exit 1
           fi
 
-      - name: Prepare kernel-metadata.json and push to Kaggle GPU
+      - name: Sync Stage 2 output to Kaggle Dataset & push GPU notebook
         env:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
@@ -53,7 +53,7 @@ jobs:
           fi
 
           python - << 'EOF'
-          import json, os, sys
+          import json, os, shutil, sys, time
           from pathlib import Path
           from kaggle.api.kaggle_api_extended import KaggleApi
 
@@ -65,15 +65,64 @@ jobs:
           meta = json.loads(meta_path.read_text(encoding="utf-8"))
           username_lower = os.environ["KAGGLE_USERNAME"].strip().lower()
 
-          # Replace placeholder in id and kernel_sources
+          # If pushing training notebook, verify Stage 2 kernel output and publish it as a private Kaggle Dataset
+          if target_dir.name == "kaggle_train":
+              stage2_ref = f"{username_lower}/ozon-absa-topics-pipeline"
+              status = api.kernels_status(stage2_ref)
+              print("Stage 2 kernel status:", status)
+
+              out_tmp = Path("/tmp/stage2_out")
+              if out_tmp.exists():
+                  shutil.rmtree(out_tmp)
+              out_tmp.mkdir(parents=True, exist_ok=True)
+              api.kernels_output(stage2_ref, path=str(out_tmp), quiet=False)
+              downloaded = sorted(str(p.relative_to(out_tmp)) for p in out_tmp.rglob("*") if p.is_file())
+              print("Stage 2 output files:", downloaded)
+
+              # Flatten needed data files into dataset folder
+              ds_dir = Path("/tmp/wb_absa_dataset")
+              if ds_dir.exists():
+                  shutil.rmtree(ds_dir)
+              ds_dir.mkdir(parents=True, exist_ok=True)
+
+              needed = ("silver_train.csv", "gold_llm_pred.csv", "stage2_silver_aspect_stats.csv", "clean_reviews.parquet")
+              copied = []
+              for fname in needed:
+                  matches = list(out_tmp.rglob(fname))
+                  if matches:
+                      shutil.copy2(matches[0], ds_dir / fname)
+                      copied.append(fname)
+              print("Copied to dataset staging:", copied)
+
+              if "silver_train.csv" not in copied:
+                  print("::error::silver_train.csv not found in Stage 2 output! Check Stage 2 kernel log on Kaggle.")
+                  sys.exit(1)
+
+              ds_slug = f"{username_lower}/wb-absa-silver-data"
+              ds_meta = {
+                  "title": "WB ABSA Silver Labeled Data",
+                  "id": ds_slug,
+                  "licenses": [{"name": "CC0-1.0"}],
+              }
+              (ds_dir / "dataset-metadata.json").write_text(json.dumps(ds_meta, indent=2), encoding="utf-8")
+
+              # Create or update private dataset
+              try:
+                  api.dataset_status(ds_slug)
+                  print("Updating existing dataset:", ds_slug)
+                  api.dataset_create_version(str(ds_dir), version_notes="Sync from Stage 2 Qwen2.5 output", quiet=False)
+              except Exception:
+                  print("Creating new private dataset:", ds_slug)
+                  api.dataset_create_new(str(ds_dir), public=False, quiet=False)
+
+              # Brief pause for Kaggle dataset indexing
+              time.sleep(8)
+              meta["dataset_sources"] = [ds_slug]
+              meta["kernel_sources"] = []
+
+          # Sync kernel ref & title
           slug = meta["id"].split("/")[-1]
           meta["id"] = f"{username_lower}/{slug}"
-          if "kernel_sources" in meta:
-              meta["kernel_sources"] = [
-                  src.replace("KAGGLE_USERNAME_PLACEHOLDER", username_lower)
-                  for src in meta["kernel_sources"]
-              ]
-
           mine = api.kernels_list(mine=True, page_size=30)
           for k in mine:
               if k.ref.lower().endswith("/" + slug):
