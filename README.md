@@ -4,7 +4,7 @@
 
 ## Автозапуск на Kaggle GPU
 
-При каждом коммите в `main` workflow `.github/workflows/run-kaggle.yml` автоматически отправляет ноутбук `kaggle/main.ipynb` на выполнение в Kaggle (`NvidiaTeslaT4`) с подключённым датасетом `vladkapitsa/wb-review-dataset-russian-ecommerce-sentiment`.
+При каждом коммите в `main` workflow `.github/workflows/run-kaggle.yml` автоматически отправляет ноутбук `kaggle/main.ipynb` на выполнение в Kaggle (`NvidiaTeslaT4`) с загрузкой датасета `Hplss/wb-review-dataset`.
 
 ### Одноразовая настройка секретов в GitHub
 1. В Kaggle: **Settings → API → Create New Token** (скачается `kaggle.json`).
