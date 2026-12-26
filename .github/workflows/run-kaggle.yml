@@ -1,0 +1,62 @@
+name: Run Kaggle GPU Notebook
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "kaggle/**"
+      - "src/**"
+      - ".github/workflows/run-kaggle.yml"
+  workflow_dispatch:
+
+jobs:
+  push-to-kaggle:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Kaggle CLI
+        run: |
+          pip install --upgrade pip
+          pip install kaggle
+
+      - name: Check Kaggle secrets
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+        run: |
+          if [ -z "$KAGGLE_USERNAME" ] || [ -z "$KAGGLE_KEY" ]; then
+            echo "::error::Missing KAGGLE_USERNAME or KAGGLE_KEY in GitHub Repository Secrets."
+            exit 1
+          fi
+
+      - name: Inject Kaggle username into kernel-metadata.json
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+        run: |
+          python - << 'EOF'
+          import json, os
+          from pathlib import Path
+
+          meta_path = Path("kaggle/kernel-metadata.json")
+          meta = json.loads(meta_path.read_text(encoding="utf-8"))
+          slug = meta["id"].split("/")[-1]
+          meta["id"] = f"{os.environ['KAGGLE_USERNAME']}/{slug}"
+          meta_path.write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+          print("Target Kaggle kernel:", meta["id"])
+          EOF
+
+      - name: Push & Run notebook on Kaggle GPU
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+          KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+        run: |
+          kaggle kernels push -p kaggle
+          echo "Notebook queued on Kaggle GPU: https://www.kaggle.com/code/${KAGGLE_USERNAME}/ozon-absa-topics-pipeline"

@@ -1,0 +1,18 @@
+{
+  "id": "KAGGLE_USERNAME_PLACEHOLDER/ozon-absa-topics-pipeline",
+  "title": "Ozon ABSA & Topics Pipeline",
+  "code_file": "main.ipynb",
+  "language": "python",
+  "kernel_type": "notebook",
+  "is_private": true,
+  "enable_gpu": true,
+  "enable_tpu": false,
+  "enable_internet": true,
+  "machine_shape": "NvidiaTeslaT4",
+  "dataset_sources": [
+    "vladkapitsa/wb-review-dataset-russian-ecommerce-sentiment"
+  ],
+  "competition_sources": [],
+  "kernel_sources": [],
+  "model_sources": []
+}
