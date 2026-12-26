@@ -6,7 +6,6 @@ on:
       - main
     paths:
       - "kaggle/**"
-      - "src/**"
       - ".github/workflows/run-kaggle.yml"
   workflow_dispatch:
 
