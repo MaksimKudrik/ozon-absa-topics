@@ -1,21 +1,8 @@
-# Python
 __pycache__/
 *.py[cod]
-*.egg-info/
 .venv/
-venv/
 .ipynb_checkpoints/
-
-# Large datasets & model weights
-data/raw/*
-!data/raw/.gitkeep
-models/*.pt
-models/*.bin
-models/*.safetensors
-models/rubert_absa/
-
-# OS / IDE
+data/
+models/
 .DS_Store
 Thumbs.db
-.vscode/
-.idea/
