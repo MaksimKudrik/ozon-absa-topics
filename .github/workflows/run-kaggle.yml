@@ -5,14 +5,9 @@ on:
     branches:
       - main
     paths:
-      - "kaggle_train/**"
+      - "kaggle/**"
       - ".github/workflows/run-kaggle.yml"
   workflow_dispatch:
-    inputs:
-      target_dir:
-        description: "Kaggle kernel directory to push (kaggle_train or kaggle)"
-        required: true
-        default: "kaggle_train"
 
 jobs:
   push-to-kaggle:
@@ -41,11 +36,10 @@ jobs:
             exit 1
           fi
 
-      - name: Prepare metadata with real Kaggle owner & push GPU notebook
+      - name: Cache Stage 2 Silver output (if available) & push single GPU notebook
         env:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
           KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
-          TARGET_DIR: ${{ github.event.inputs.target_dir || 'kaggle_train' }}
         run: |
           if [[ "$KAGGLE_KEY" == KGAT_* ]]; then
             export KAGGLE_API_TOKEN="$KAGGLE_KEY"
@@ -53,7 +47,7 @@ jobs:
           fi
 
           python - << 'EOF'
-          import json, os, sys
+          import json, os, shutil, sys, time
           from pathlib import Path
           from kaggle.api.kaggle_api_extended import KaggleApi
 
@@ -64,34 +58,67 @@ jobs:
           real_owner = mine[0].ref.split("/")[0] if mine else os.environ["KAGGLE_USERNAME"].strip().lower()
           print("Resolved real Kaggle owner:", real_owner)
 
-          target_dir = Path(os.environ["TARGET_DIR"])
-          meta_path = target_dir / "kernel-metadata.json"
+          meta_path = Path("kaggle/kernel-metadata.json")
           meta = json.loads(meta_path.read_text(encoding="utf-8"))
-
-          if target_dir.name == "kaggle_train":
-              stage2_ref = f"{real_owner}/ozon-absa-topics-pipeline"
-              status = api.kernels_status(stage2_ref)
-              print("Stage 2 kernel status:", status)
-              meta["kernel_sources"] = [stage2_ref]
-              meta["dataset_sources"] = []
-
           slug = meta["id"].split("/")[-1]
-          meta["id"] = f"{real_owner}/{slug}"
+          kernel_ref = f"{real_owner}/{slug}"
+          meta["id"] = kernel_ref
+
           for k in mine:
               if k.ref.lower().endswith("/" + slug):
                   meta["id"] = k.ref
                   meta["title"] = k.title
+                  kernel_ref = k.ref
                   print("Matched existing kernel:", k.ref, "| title:", k.title)
                   break
 
+          # Cache existing Stage 2 silver/gold output into a private Kaggle Dataset so we don't re-run Qwen2.5
+          ds_slug = f"{real_owner}/wb-absa-silver-data"
+          dataset_ready = False
+          try:
+              st = api.dataset_status(ds_slug)
+              print("Existing cache dataset found:", ds_slug, st)
+              dataset_ready = True
+          except Exception:
+              print("Cache dataset not found yet — checking current kernel output for silver_train.csv ...")
+              try:
+                  out_tmp = Path("/tmp/prev_out")
+                  if out_tmp.exists():
+                      shutil.rmtree(out_tmp)
+                  out_tmp.mkdir(parents=True, exist_ok=True)
+                  api.kernels_output(kernel_ref, path=str(out_tmp), quiet=True)
+                  needed = ("silver_train.csv", "gold_llm_pred.csv", "stage2_silver_aspect_stats.csv", "clean_reviews.parquet")
+                  ds_dir = Path("/tmp/wb_absa_ds")
+                  if ds_dir.exists():
+                      shutil.rmtree(ds_dir)
+                  ds_dir.mkdir(parents=True, exist_ok=True)
+                  copied = []
+                  for fname in needed:
+                      hits = list(out_tmp.rglob(fname))
+                      if hits:
+                          shutil.copy2(hits[0], ds_dir / fname)
+                          copied.append(fname)
+                  print("Files found in previous kernel output:", copied)
+                  if "silver_train.csv" in copied and "gold_llm_pred.csv" in copied:
+                      ds_meta = {"title": "WB ABSA Silver Labeled Data", "id": ds_slug, "licenses": [{"name": "CC0-1.0"}]}
+                      (ds_dir / "dataset-metadata.json").write_text(json.dumps(ds_meta, indent=2), encoding="utf-8")
+                      api.dataset_create_new(str(ds_dir), public=False, quiet=False)
+                      print("Created private cache dataset:", ds_slug)
+                      time.sleep(8)
+                      dataset_ready = True
+              except Exception as cache_err:
+                  print("Skipping cache creation (will run Stage 2 inside notebook):", repr(cache_err))
+
+          meta["dataset_sources"] = [ds_slug] if dataset_ready else []
+          meta["kernel_sources"] = []
           meta_path.write_text(json.dumps(meta, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-          print("Pushing directory:", str(target_dir), "| metadata:", json.dumps(meta, ensure_ascii=False))
+          print("Pushing single notebook:", json.dumps(meta, ensure_ascii=False))
 
           try:
-              resp = api.kernels_push(str(target_dir))
+              resp = api.kernels_push("kaggle")
               print("Push response:", resp)
-              if getattr(resp, "invalid_kernel_sources", None):
-                  print("::error::Invalid kernel sources:", resp.invalid_kernel_sources)
+              if getattr(resp, "error", None):
+                  print("::error::Kaggle returned error:", resp.error)
                   sys.exit(1)
           except Exception as exc:
               print("Push FAILED:", repr(exc))
