@@ -72,22 +72,38 @@ jobs:
                   print("Matched existing kernel:", k.ref, "| title:", k.title)
                   break
 
-          # Cache existing Stage 2 silver/gold output into a private Kaggle Dataset so we don't re-run Qwen2.5
+          # Ensure private Kaggle cache dataset contains silver_train_8k.csv (sync from Version 12 output if missing)
           ds_slug = f"{real_owner}/wb-absa-silver-data"
           dataset_ready = False
+          has_8k_in_ds = False
+          ds_exists = False
           try:
               st = api.dataset_status(ds_slug)
-              print("Existing cache dataset found:", ds_slug, st)
+              ds_exists = True
               dataset_ready = True
+              files_resp = api.dataset_list_files(ds_slug)
+              existing_names = {f.name for f in getattr(files_resp, "files", [])}
+              has_8k_in_ds = "silver_train_8k.csv" in existing_names
+              print("Existing cache dataset:", ds_slug, "| files:", sorted(existing_names))
           except Exception:
-              print("Cache dataset not found yet — checking current kernel output for silver_train.csv ...")
+              print("Cache dataset not found yet.")
+
+          if not has_8k_in_ds:
+              print("Checking latest kernel output to sync silver_train_8k.csv into cache dataset...")
               try:
                   out_tmp = Path("/tmp/prev_out")
                   if out_tmp.exists():
                       shutil.rmtree(out_tmp)
                   out_tmp.mkdir(parents=True, exist_ok=True)
                   api.kernels_output(kernel_ref, path=str(out_tmp), quiet=True)
-                  needed = ("silver_train.csv", "gold_llm_pred.csv", "stage2_silver_aspect_stats.csv", "clean_reviews.parquet")
+                  needed = (
+                      "silver_train_8k.csv",
+                      "silver_train.csv",
+                      "silver_extra_4k_qwen14b.csv",
+                      "gold_llm_pred.csv",
+                      "stage2_silver_aspect_stats.csv",
+                      "clean_reviews.parquet",
+                  )
                   ds_dir = Path("/tmp/wb_absa_ds")
                   if ds_dir.exists():
                       shutil.rmtree(ds_dir)
@@ -98,16 +114,20 @@ jobs:
                       if hits:
                           shutil.copy2(hits[0], ds_dir / fname)
                           copied.append(fname)
-                  print("Files found in previous kernel output:", copied)
-                  if "silver_train.csv" in copied and "gold_llm_pred.csv" in copied:
+                  print("Files found in latest kernel output:", copied)
+                  if "silver_train_8k.csv" in copied and "gold_llm_pred.csv" in copied:
                       ds_meta = {"title": "WB ABSA Silver Labeled Data", "id": ds_slug, "licenses": [{"name": "CC0-1.0"}]}
                       (ds_dir / "dataset-metadata.json").write_text(json.dumps(ds_meta, indent=2), encoding="utf-8")
-                      api.dataset_create_new(str(ds_dir), public=False, quiet=False)
-                      print("Created private cache dataset:", ds_slug)
-                      time.sleep(8)
+                      if ds_exists:
+                          api.dataset_create_version(str(ds_dir), version_notes="Sync 8k Silver (4k Qwen7B + 4k Qwen14B) from v12", quiet=False)
+                          print("Updated cache dataset with 8k Silver:", ds_slug)
+                      else:
+                          api.dataset_create_new(str(ds_dir), public=False, quiet=False)
+                          print("Created private cache dataset with 8k Silver:", ds_slug)
+                      time.sleep(10)
                       dataset_ready = True
               except Exception as cache_err:
-                  print("Skipping cache creation (will run Stage 2 inside notebook):", repr(cache_err))
+                  print("Cache sync skipped:", repr(cache_err))
 
           meta["dataset_sources"] = [ds_slug] if dataset_ready else []
           meta["kernel_sources"] = []
