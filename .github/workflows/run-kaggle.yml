@@ -72,7 +72,7 @@ jobs:
                   print("Matched existing kernel:", k.ref, "| title:", k.title)
                   break
 
-          # Ensure private Kaggle cache dataset contains silver_train_8k.csv (sync from Version 12 output if missing)
+          # Ensure private Kaggle cache dataset contains silver_train_8k.csv (skip heavy 2GB download if already cached)
           ds_slug = f"{real_owner}/wb-absa-silver-data"
           dataset_ready = False
           has_8k_in_ds = False
@@ -100,6 +100,7 @@ jobs:
                       "silver_train_8k.csv",
                       "silver_train.csv",
                       "silver_extra_4k_qwen14b.csv",
+                      "gold_qwen14b.csv",
                       "gold_llm_pred.csv",
                       "stage2_silver_aspect_stats.csv",
                       "clean_reviews.parquet",
@@ -119,11 +120,11 @@ jobs:
                       ds_meta = {"title": "WB ABSA Silver Labeled Data", "id": ds_slug, "licenses": [{"name": "CC0-1.0"}]}
                       (ds_dir / "dataset-metadata.json").write_text(json.dumps(ds_meta, indent=2), encoding="utf-8")
                       if ds_exists:
-                          api.dataset_create_version(str(ds_dir), version_notes="Sync 8k Silver (4k Qwen7B + 4k Qwen14B) from v12", quiet=False)
-                          print("Updated cache dataset with 8k Silver:", ds_slug)
+                          api.dataset_create_version(str(ds_dir), version_notes="Sync 8k Silver + Gold cache", quiet=False)
+                          print("Updated cache dataset:", ds_slug)
                       else:
                           api.dataset_create_new(str(ds_dir), public=False, quiet=False)
-                          print("Created private cache dataset with 8k Silver:", ds_slug)
+                          print("Created private cache dataset:", ds_slug)
                       time.sleep(10)
                       dataset_ready = True
               except Exception as cache_err:
